@@ -1,10 +1,6 @@
 package org.icarus.caeruleus.asn;
 
-import com.velocitypowered.api.command.CommandManager;
-import com.velocitypowered.api.command.CommandSource;
-import com.velocitypowered.api.command.SimpleCommand;
-import lombok.Setter;
-import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -20,36 +16,42 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * ASN 数据服务，负责路由表缓存的加载、后台更新（定时 + 手动）与查询
- * <p>
- * 数据来源为 bgp.tools {@code table.jsonl} BGP 快照，
- * 首次下载后解析为 {@link PrefixTable} 并序列化成本地二进制缓存；
- * 启动时优先加载缓存，过期（超过 {@link #MAX_AGE} 天）或缺失时后台重新拉取
- */
 public final class AsnService {
 
+    /**
+     * 赞颂万 ASN 之神 bgp.tools
+     */
     private static final URI TABLE_URL = URI.create("https://bgp.tools/table.jsonl");
     private static final String CACHE_FILE = "table.bin";
     private static final String DOWNLOAD_FILE = "table.jsonl";
+
+    /**
+     * STE老师我喜欢你
+     */
+    private static final URI TYPE_CSV_URL = URI.create(
+            "https://raw.githubusercontent.com/Steve0807/NeverBecomeYourDownstream/main/csv_plain/all.csv");
+    private static final String TYPE_CACHE_FILE = "asn_types.bin";
+    private static final String TYPE_DOWNLOAD_FILE = "asn_types.csv";
+
     private static final Duration MAX_AGE = Duration.ofDays(7);
     private static final long CHECK_INTERVAL_HOURS = 24;
     private static final String USER_AGENT = "caeruleus/1.0.0 (asn-table; contact: server admin)";
 
-    /** 父节点覆盖全部子命令 */
-    private static final String PERMISSION_BASE = "caeruleus.command";
+    private static final String TABLE_UNSET_INFO = "ASN table not loaded and auto-update is disabled; use /caeruleus update to fetch it manually";
 
-    /** 单次更新任务的最大下载尝试次数，RST 时自动重试 */
+    /**
+     * 单次更新任务的最大下载尝试次数，RST 时自动重试
+     */
     private static final int MAX_DOWNLOAD_ATTEMPTS = 3;
-    /** 重试之间的等待时间 */
+    /**
+     * 重试之间的等待时间
+     */
     private static final long RETRY_DELAY_MS = 2_000;
 
     private final Logger logger;
@@ -66,36 +68,29 @@ public final class AsnService {
             });
     private final AtomicBoolean updating = new AtomicBoolean(false);
 
+    /**
+     * 我要狠狠的 volatile😋
+     */
     private volatile boolean autoUpdate;
     private volatile ScheduledFuture<?> scheduledTask;
-    /**
-     * -- SETTER --
-     *  设置
-     *  子命令触发的回调，由插件主类提供配置重载逻辑。
-     */
-    @Setter
-    private volatile Runnable reloadHandler;
-
     private volatile PrefixTable table;
+    private volatile AsnTypeTable typeTable;
 
-    /**
-     * @param autoUpdate 是否自动更新：{@code false} 时只加载已有缓存，不自动下载/定时检查，
-     *                   但手动 {@code /caeruleus update} 仍可触发更新；
-     *                   可通过 {@link #setAutoUpdate} 在运行时动态切换
-     */
     public AsnService(Logger logger, Path dataDir, boolean autoUpdate) {
         this.logger = logger;
         this.dataDir = dataDir;
         this.autoUpdate = autoUpdate;
     }
 
-    /** 加载缓存，自动更新开启时调度定期检查并处理缺失/过期 */
+    /**
+     * 加载缓存，自动更新开启时调度定期检查并处理缺失
+     */
     public void start() {
         ensureDataDir();
         Path cache = dataDir.resolve(CACHE_FILE);
         Path raw = dataDir.resolve(DOWNLOAD_FILE);
 
-        // 优先：数据目录已存在 table.jsonl（用户手动放置或上次完整下载遗留），
+        // 照顾到 bgp.tools 的破烂网速，你可以先下载.jsonl然后扔数据文件夹下面
         // 直接解析生成 bin 缓存并删除源文件，免去重新下载
         if (Files.exists(raw)) {
             consumeExistingRaw(raw, cache);
@@ -111,14 +106,86 @@ public final class AsnService {
         }
         applyAutoUpdate();
         if (!autoUpdate && table == null) {
-            logger.warn("ASN table not loaded and auto-update is disabled; "
-                    + "use /caeruleus update to fetch it manually");
+            logger.warn(TABLE_UNSET_INFO);
+        }
+
+        // 同样，你如果受不了 gh 的破烂连接，也会先读一次数据文件夹
+        Path typeCache = dataDir.resolve(TYPE_CACHE_FILE);
+        Path typeRaw = dataDir.resolve(TYPE_DOWNLOAD_FILE);
+        if (Files.exists(typeRaw)) {
+            consumeExistingTypeCsv(typeRaw, typeCache);
+        }
+        if (typeTable == null && Files.exists(typeCache)) {
+            try {
+                typeTable = AsnTypeTable.loadCache(typeCache);
+                logger.info("Loaded ASN type cache: {} entries", typeTable.size());
+            } catch (IOException e) {
+                logger.warn("Failed to load ASN type cache, will re-download", e);
+            }
+        }
+        if (typeTable == null && autoUpdate) {
+            triggerTypeUpdate();
         }
     }
 
     /**
-     * 运行时动态切换自动更新：{@code true} 启动定时检查，
-     * {@code false} 停止定时检查
+     * 使❤用已经存在的 asn_types.csv
+     */
+    private void consumeExistingTypeCsv(Path raw, Path cache) {
+        AsnTypeTable parsed;
+        try {
+            parsed = AsnTypeTable.fromCsv(raw);
+        } catch (IOException e) {
+            logger.warn("Failed to parse existing {}, deleting it", raw, e);
+            deleteQuietly(raw);
+            return;
+        }
+        if (parsed.size() == 0) {
+            logger.warn("Existing {} is empty/corrupt, deleting it", raw);
+            deleteQuietly(raw);
+            return;
+        }
+        try {
+            parsed.writeCache(cache);
+        } catch (IOException e) {
+            logger.warn("Failed to write cache from {}, keeping {} for retry", raw, raw, e);
+            return;
+        }
+        typeTable = parsed;
+        logger.info("Loaded ASN types from existing file: {} entries", parsed.size());
+        deleteQuietly(raw);
+    }
+
+    /**
+     * 后台下载 ASN 分类表（失败不致命，降级为仅 hits 判定）。
+     */
+    public void triggerTypeUpdate() {
+        scheduler.execute(() -> {
+            try {
+                AsnTypeTable parsed = fetchTypeTable();
+                typeTable = parsed;
+                logger.info("ASN types updated: {} entries", parsed.size());
+            } catch (Exception e) {
+                logger.warn("ASN types update failed (type-based filtering disabled)", e);
+            }
+        });
+    }
+
+    private AsnTypeTable fetchTypeTable() throws IOException, InterruptedException {
+        Files.createDirectories(dataDir);
+        Path raw = dataDir.resolve(TYPE_DOWNLOAD_FILE);
+        try {
+            downloadWithRetry(TYPE_CSV_URL, raw);
+            AsnTypeTable parsed = AsnTypeTable.fromCsv(raw);
+            parsed.writeCache(dataDir.resolve(TYPE_CACHE_FILE));
+            return parsed;
+        } finally {
+            Files.deleteIfExists(raw);
+        }
+    }
+
+    /**
+     * 运行时动态切换是否自动更新
      */
     public synchronized void setAutoUpdate(boolean enabled) {
         if (autoUpdate == enabled) {
@@ -127,12 +194,13 @@ public final class AsnService {
         autoUpdate = enabled;
         applyAutoUpdate();
         if (!autoUpdate && table == null) {
-            logger.warn("ASN table not loaded and auto-update is disabled; "
-                    + "use /caeruleus update to fetch it manually");
+            logger.warn(TABLE_UNSET_INFO);
         }
     }
 
-    /** 根据当前 autoUpdate 开关应用调度状态 */
+    /**
+     * 根据当前 autoUpdate 开关应用调度状态
+     */
     private synchronized void applyAutoUpdate() {
         if (autoUpdate) {
             if (scheduledTask == null) {
@@ -181,7 +249,7 @@ public final class AsnService {
         try {
             Files.deleteIfExists(file);
         } catch (IOException ignored) {
-            // 下次启动会再次尝试
+            // 我会一直尝试到你受不了那个带宽为止。
         }
     }
 
@@ -197,13 +265,24 @@ public final class AsnService {
         scheduler.shutdownNow();
     }
 
-    /** 查询 IP 对应的 ASN，表未就绪或未命中返回 null */
-    public AsnInfo lookup(InetAddress ip) {
+    /**
+     * 查询 IP 对应的 ASN。户口可能为空
+     */
+    public @Nullable AsnInfo lookup(InetAddress ip) {
         PrefixTable current = table;
         return current == null ? null : current.lookup(ip);
     }
 
-    /** 手动触发一次更新 */
+    /**
+     * 当前 ASN 分类表，可能为棍母。
+     */
+    public @Nullable AsnTypeTable typeTable() {
+        return typeTable;
+    }
+
+    /**
+     * 手动触发一次更新
+     */
     public void triggerUpdate() {
         if (!updating.compareAndSet(false, true)) {
             return;
@@ -220,6 +299,18 @@ public final class AsnService {
                 updating.set(false);
             }
         });
+    }
+
+    /**
+     * 当前 ASN 表状态描述
+     */
+    public String status() {
+        PrefixTable current = table;
+        if (current == null) {
+            return "ASN table not loaded yet.";
+        }
+        return "ASN table: " + current.size() + " prefixes, generated "
+                + Instant.ofEpochMilli(current.generatedAt());
     }
 
     private void checkUpdate() {
@@ -241,26 +332,24 @@ public final class AsnService {
      * 下载路由表原始文件并解析
      * <p>
      * 下载过程带断点续传与自动重试
-     * <ul>
-     *   <li>RST/断线等网络异常时保留已下载部分，下轮用 {@code Range} 头从断点续传；</li>
-     *   <li>每次最多尝试 {@link #MAX_DOWNLOAD_ATTEMPTS} 次，间隔 {@link #RETRY_DELAY_MS}ms；</li>
-     *   <li>上次未完成的残留文件（含重启前）也会作为续传起点；</li>
-     *   <li>服务端不支持 Range（忽略后返回 200 全量）时自动从头重下。</li>
-     * </ul>
+     * 其实虽然但是，bgp.tools不支持断点续传，这个功能有一半没用
+     * 但是以防万一未来我做了 maxmind 支持呢
      */
     private PrefixTable fetchAndParse() throws IOException, InterruptedException {
         Files.createDirectories(dataDir);
         Path raw = dataDir.resolve(DOWNLOAD_FILE);
         try {
-            downloadWithRetry(raw);
+            downloadWithRetry(TABLE_URL, raw);
             return PrefixTable.fromJsonl(raw);
         } finally {
             Files.deleteIfExists(raw);
         }
     }
 
-    /** 带重试与续传的下载循环，直到完整下载或达到最大尝试次数。 */
-    private void downloadWithRetry(Path raw) throws IOException, InterruptedException {
+    /**
+     * 坚持与努力。
+     */
+    private void downloadWithRetry(URI url, Path raw) throws IOException, InterruptedException {
         long downloaded = 0;
         if (Files.exists(raw)) {
             downloaded = Files.size(raw);
@@ -271,7 +360,7 @@ public final class AsnService {
         for (int attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
             DownloadResult result;
             try {
-                result = downloadOnce(raw, downloaded);
+                result = downloadOnce(url, raw, downloaded);
             } catch (IOException e) {
                 if (attempt == MAX_DOWNLOAD_ATTEMPTS) {
                     throw new IOException("Download failed after " + attempt + " attempts ("
@@ -296,12 +385,17 @@ public final class AsnService {
     }
 
     /**
-     * 单次下载尝试：从 {@code resumeFrom} 字节处续传（{@code Range} 头），流式写入文件。
+     * 我要开始下载了
      *
-     * @return 本次写入后的累计字节数与期望总大小（未知为 -1）
+     * @param url        文件URI
+     * @param target     要弄在哪里呢❤
+     * @param resumeFrom 中断点
+     * @return 下载结果，一个文件
+     * @throws IOException          下载失败了呢亲亲
+     * @throws InterruptedException 下载被打断了呢亲亲
      */
-    private DownloadResult downloadOnce(Path raw, long resumeFrom) throws IOException, InterruptedException {
-        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(TABLE_URL)
+    private DownloadResult downloadOnce(URI url, Path target, long resumeFrom) throws IOException, InterruptedException {
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(url)
                 .timeout(Duration.ofMinutes(10))
                 .header("User-Agent", USER_AGENT)
                 .GET();
@@ -314,7 +408,6 @@ public final class AsnService {
         try (InputStream body = response.body()) {
             int status = response.statusCode();
             if (resumeFrom > 0 && status == 200) {
-                // 服务端忽略 Range 头、返回全量内容：丢弃已下载部分，从头覆盖
                 logger.info("Server ignored Range request, restarting download from scratch");
                 resumeFrom = 0;
             } else if (status != 200 && status != 206) {
@@ -328,7 +421,7 @@ public final class AsnService {
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND}
                     : new StandardOpenOption[]{
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING};
-            try (OutputStream out = Files.newOutputStream(raw, options)) {
+            try (OutputStream out = Files.newOutputStream(target, options)) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = body.read(buf)) != -1) {
@@ -340,7 +433,9 @@ public final class AsnService {
         }
     }
 
-    /** 从响应头解析期望总大小：206 看 Content-Range 尾部，200 看 Content-Length，未知返回 -1。 */
+    /**
+     * 解析期望总大小。206 Content-Range 尾部，200 Content-Length，未知 -1
+     */
     private static long totalBytes(HttpResponse<?> response, int status) {
         if (status == 206) {
             return response.headers().firstValue("Content-Range")
@@ -350,7 +445,12 @@ public final class AsnService {
         return response.headers().firstValueAsLong("Content-Length").orElse(-1L);
     }
 
-    /** 解析 {@code Content-Range: bytes start-end/total} 中的 total。 */
+    /**
+     * 返回下载文件大小总量
+     *
+     * @param contentRange bytes 起-止/总量；然而实际上bgp.tools根本不会回显总量😡
+     * @return bytes 总量，同上
+     */
     private static long parseContentRangeTotal(String contentRange) {
         try {
             int slash = contentRange.lastIndexOf('/');
@@ -360,61 +460,9 @@ public final class AsnService {
         }
     }
 
-    /** 一次下载尝试的结果。 */
+    /**
+     * 一次下载尝试的结果
+     */
     private record DownloadResult(long written, long total) {
-    }
-
-    /** 注册命令，status 查看状态，update 强制刷新，reload 重载配置。
-     *  权限：控制台自动可用；玩家需 {@code caeruleus.command}（全部）或
-     *  {@code caeruleus.command.<子命令>} 节点。 */
-    public void registerCommand(CommandManager commands) {
-        commands.register(commands.metaBuilder("caeruleus").aliases("cae").build(),
-                new SimpleCommand() {
-                    @Override
-                    public boolean hasPermission(Invocation invocation) {
-                        CommandSource source = invocation.source();
-                        String[] args = invocation.arguments();
-                        String sub = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
-                        return source.hasPermission(PERMISSION_BASE)
-                                || source.hasPermission(PERMISSION_BASE + "." + sub);
-                    }
-
-                    @Override
-                    public void execute(Invocation invocation) {
-                        String[] args = invocation.arguments();
-                        if (args.length == 0 || args[0].equalsIgnoreCase("status")) {
-                            status(invocation);
-                        } else if (args[0].equalsIgnoreCase("update")) {
-                            invocation.source().sendMessage(Component.text("Updating ASN table in background..."));
-                            triggerUpdate();
-                        } else if (args[0].equalsIgnoreCase("reload")) {
-                            Runnable handler = reloadHandler;
-                            if (handler == null) {
-                                invocation.source().sendMessage(Component.text("Reload handler not available."));
-                            } else {
-                                handler.run();
-                                invocation.source().sendMessage(Component.text("Configuration reloaded."));
-                            }
-                        } else {
-                            invocation.source().sendMessage(Component.text(
-                                    "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload]"));
-                        }
-                    }
-
-                    @Override
-                    public List<String> suggest(Invocation invocation) {
-                        return List.of("status", "update", "reload");
-                    }
-                });
-    }
-
-    private void status(SimpleCommand.Invocation invocation) {
-        PrefixTable current = table;
-        if (current == null) {
-            invocation.source().sendMessage(Component.text("ASN table not loaded yet."));
-        } else {
-            invocation.source().sendMessage(Component.text("ASN table: " + current.size()
-                    + " prefixes, generated " + Instant.ofEpochMilli(current.generatedAt())));
-        }
     }
 }

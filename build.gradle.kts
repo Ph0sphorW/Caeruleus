@@ -16,10 +16,14 @@ dependencies {
     annotationProcessor(libs.lombok)
     compileOnly(libs.configurate.yaml)
 
+
     implementation(libs.fastjson2)
+    implementation(libs.opencsv)
+    implementation(libs.fastutil)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.configurate.yaml)
+    testImplementation(libs.fastutil)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -43,6 +47,13 @@ tasks.withType<JavaCompile> {
 }
 
 tasks {
+    shadowJar {
+        // 沙比 Velocity 给我 fastutil 占坑爆 NoClassDef
+        // 为了防止优越的浮木优先加载给我这吞掉只能 relocate 了
+        // 我想不明白啊为什么给我 Iterator 拿走了
+        relocate("it.unimi.dsi.fastutil", "caeruleus.libs.fastutil")
+    }
+
     build {
         dependsOn(shadowJar)
     }

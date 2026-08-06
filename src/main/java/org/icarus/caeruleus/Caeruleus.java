@@ -9,8 +9,11 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
 import lombok.Getter;
 import net.kyori.adventure.text.Component;
+import org.icarus.caeruleus.asn.AsnCategory;
 import org.icarus.caeruleus.asn.AsnInfo;
 import org.icarus.caeruleus.asn.AsnService;
+import org.icarus.caeruleus.asn.AsnTypeTable;
+import org.icarus.caeruleus.command.CaeruleusCommand;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -20,21 +23,13 @@ import java.util.Set;
 
 import static com.velocitypowered.api.event.connection.PreLoginEvent.PreLoginComponentResult;
 
-/**
- * Caeruleus 代理防护插件主类。
- * <p>
- * 拦截链路（受 {@code config.hocon} 控制）：
- * <ol>
- *   <li>{@code strict-mode} 开启时，用户名命中屏蔽关键字（忽略大小写）——直接拒绝；</li>
- *   <li>来源 IP 查 BGP 路由表得到 ASN，命中可疑特征（低路由可见度）
- *       且不在 {@code whitelisted-asns} 白名单内——拒绝。</li>
- * </ol>
- */
 @Getter
 public class Caeruleus {
 
-    /** 路由可见度低于该值视为低可见度前缀，常见于新建/隐蔽托管网段。 */
-    private static final int LOW_HITS = 3;
+    /**
+     * sus very sus
+     */
+    private static final int LOW_HITS = 15;
 
     @Inject
     private Logger logger;
@@ -58,9 +53,8 @@ public class Caeruleus {
         applyConfig(config);
 
         asnService = new AsnService(logger, dataDirectory, config.update());
-        asnService.setReloadHandler(this::reload);
         asnService.start();
-        asnService.registerCommand(proxy.getCommandManager());
+        new CaeruleusCommand(asnService, this::reload).register(proxy.getCommandManager());
         logger.info("Caeruleus - Anti-scan shield");
         logger.info("Made by Ph0sphorW & STE87 with ❤");
         logger.info("Caeruleus enabled: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}",
@@ -81,20 +75,31 @@ public class Caeruleus {
             return;
         }
         AsnInfo asn = asnService.lookup(address);
-        if (asn != null && isSuspicious(asn) && !allowlist.contains(asn.asn())) {
+        if (asn != null && isSuspicious(asn, asnService.typeTable()) && !allowlist.contains(asn.asn())) {
             logger.warn("Blocked suspicious ASN {} for '{}' from {}, hits={}",
                     asn.asn(), event.getUsername(), address, asn.hits());
             deny(event);
         }
     }
 
-    private static boolean isSuspicious(AsnInfo asn) {
-        return asn.hits() <= LOW_HITS;
+    /**
+     * are you sus?
+     *
+     */
+    private static boolean isSuspicious(AsnInfo asn, AsnTypeTable types) {
+        if (asn.hits() <= LOW_HITS) {
+            return true;
+        }
+        if (types == null) {
+            return false;
+        }
+        AsnCategory category = types.categoryOf(asn.asn());
+        return category != AsnCategory.LARGE && category != AsnCategory.DSL;
     }
 
     /**
-     * {@code /caeruleus reload} 回调：重新加载配置文件并应用其中所有配置项。
-     * 由命令线程调用，通过 volatile 字段发布新值，事件线程无锁读取安全。
+     * 重新加载配置文件并应用其中所有配置项
+     * 我要狠狠修改你的 volatile 字段❤
      */
     private void reload() {
         CaeruleusConfig config = loadConfig();
@@ -104,7 +109,9 @@ public class Caeruleus {
                 strictMode, nameFilter.keywords(), allowlist, config.update());
     }
 
-    /** 将配置项应用到运行时状态（启动与 reload 共用）。 */
+    /**
+     * 将配置项应用到运行时状态
+     */
     private void applyConfig(CaeruleusConfig config) {
         nameFilter = new NameFilter(config.filters());
         strictMode = config.strictMode();

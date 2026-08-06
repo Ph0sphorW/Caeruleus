@@ -4,6 +4,8 @@ lombok = "1.18.38"
 fastjson2 = "2.0.54"
 junit = "5.10.2"
 configurate = "4.2.0"
+opencsv = "5.9"
+fastutil = "8.5.18"
 
 shadow = "9.6.1"
 run-task = "3.0.2"
@@ -15,6 +17,8 @@ lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
 fastjson2 = { module = "com.alibaba.fastjson2:fastjson2", version.ref = "fastjson2" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 configurate-yaml = { module = "org.spongepowered:configurate-yaml", version.ref = "configurate" }
+opencsv = { module = "com.opencsv:opencsv", version.ref = "opencsv" }
+fastutil = { module = "it.unimi.dsi:fastutil", version.ref = "fastutil" }
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

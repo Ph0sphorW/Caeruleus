@@ -29,7 +29,7 @@ public class Caeruleus {
     /**
      * sus very sus
      */
-    private static final int LOW_HITS = 15;
+    private static int suspiciousThreshold;
 
     @Inject
     private Logger logger;
@@ -55,10 +55,11 @@ public class Caeruleus {
         asnService = new AsnService(logger, dataDirectory, config.update());
         asnService.start();
         new CaeruleusCommand(asnService, this::reload).register(proxy.getCommandManager());
+        suspiciousThreshold = config.suspiciousThreshold();
         logger.info("Caeruleus - Anti-scan shield");
         logger.info("Made by Ph0sphorW & STE87 with ❤");
-        logger.info("Caeruleus enabled: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}",
-                strictMode, nameFilter.keywords(), allowlist, config.update());
+        logger.info("Caeruleus enabled: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}, suspicious-threshold={}",
+                strictMode, nameFilter.keywords(), allowlist, config.update(), suspiciousThreshold);
     }
 
     @Subscribe
@@ -84,10 +85,9 @@ public class Caeruleus {
 
     /**
      * are you sus?
-     *
      */
     private static boolean isSuspicious(AsnInfo asn, AsnTypeTable types) {
-        if (asn.hits() <= LOW_HITS) {
+        if (asn.hits() <= suspiciousThreshold) {
             return true;
         }
         if (types == null) {
@@ -105,8 +105,8 @@ public class Caeruleus {
         CaeruleusConfig config = loadConfig();
         applyConfig(config);
         asnService.setAutoUpdate(config.update());
-        logger.info("Caeruleus config reloaded: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}",
-                strictMode, nameFilter.keywords(), allowlist, config.update());
+        logger.info("Caeruleus config reloaded: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}, suspicious-threshold={}",
+                strictMode, nameFilter.keywords(), allowlist, config.update(), config.suspiciousThreshold());
     }
 
     /**

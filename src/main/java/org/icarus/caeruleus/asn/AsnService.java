@@ -382,6 +382,7 @@ public final class AsnService {
                 logger.info("Found partial download ({} bytes), attempting to resume", downloaded);
             }
         }
+        // 哦先生，但是这里其实是为了捋顺逻辑才这么写的
         for (int attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
             DownloadResult result;
             try {

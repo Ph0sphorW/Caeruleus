@@ -23,7 +23,9 @@ public final class CaeruleusCommand implements SimpleCommand {
         this.reloadHandler = reloadHandler;
     }
 
-    /** 注册到命令管理器 */
+    /**
+     * 注册到命令管理器
+     */
     public void register(CommandManager commands) {
         commands.register(commands.metaBuilder("caeruleus").aliases("cae", "shield").build(), this);
     }
@@ -40,23 +42,30 @@ public final class CaeruleusCommand implements SimpleCommand {
     @Override
     public void execute(Invocation invocation) {
         String[] args = invocation.arguments();
-        if (args.length == 0 || args[0].equalsIgnoreCase("status")) {
+        if (args.length == 0) {
             invocation.source().sendMessage(Component.text(asnService.status()));
-        } else if (args[0].equalsIgnoreCase("update")) {
-            invocation.source().sendMessage(Component.text("Updating ASN table in background..."));
-            asnService.triggerUpdate();
-        } else if (args[0].equalsIgnoreCase("reload")) {
-            reloadHandler.run();
-            invocation.source().sendMessage(Component.text("Configuration reloaded."));
-        } else if (args[0].equalsIgnoreCase("mark")) {
-            executeMark(invocation);
         } else {
-            invocation.source().sendMessage(Component.text(
-                    "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload|mark]"));
+            String subCommand = args[0];
+            switch (subCommand) {
+                case "status" -> invocation.source().sendMessage(Component.text(asnService.status()));
+                case "reload" -> {
+                    reloadHandler.run();
+                    invocation.source().sendMessage(Component.text("Configuration reloaded."));
+                }
+                case "update" -> {
+                    invocation.source().sendMessage(Component.text("Updating ASN table in background..."));
+                    asnService.triggerUpdate();
+                }
+                case "mark" -> executeMark(invocation);
+                default -> invocation.source().sendMessage(Component.text(
+                        "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload|mark]"));
+            }
         }
     }
 
-    /** 标记某人户籍 */
+    /**
+     * 标记某人户籍
+     */
     private void executeMark(Invocation invocation) {
         String[] args = invocation.arguments();
         if (args.length < 3) {
@@ -94,7 +103,8 @@ public final class CaeruleusCommand implements SimpleCommand {
 
     /**
      * 对不起哥，等我什么时候学会 Cloud API 或者弄到 ds harness 了我就 refac 这里😭
-     * */
+     *
+     */
     @Override
     public List<String> suggest(Invocation invocation) {
         String[] args = invocation.arguments();

@@ -85,6 +85,7 @@ public final class CaeruleusCommand implements SimpleCommand {
             invocation.source().sendMessage(Component.text(verb + " ASN " + asn + " as " + category.name()
                     + (result.previous() == null ? "" : " (was " + result.previous().name() + ")")));
         } else {
+            // 铸币 IDEA。这里必定是存在的所以不会 NPE
             invocation.source().sendMessage(Component.text(
                     "ASN " + asn + " is already marked as " + result.previous().name()
                             + "; use --overwrite to force."));

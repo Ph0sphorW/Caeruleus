@@ -87,7 +87,7 @@ class AsnTypeTableTest {
         AsnTypeTable table = loadSample();
         int asn = 65001;
         // 新 ASN：插入，返回 null
-        assertEquals(null, table.put(asn, AsnCategory.DSL));
+        assertNull(table.put(asn, AsnCategory.DSL));
         assertEquals(AsnCategory.DSL, table.categoryOf(asn));
         assertEquals(7, table.size());
         // 已存在 ASN：覆写，返回旧值
@@ -101,8 +101,8 @@ class AsnTypeTableTest {
     void emptyTableStartsEmpty() {
         AsnTypeTable table = AsnTypeTable.empty();
         assertEquals(0, table.size());
-        assertEquals(null, table.categoryOf(1));
-        assertEquals(null, table.put(1, AsnCategory.T1));
+        assertNull(table.categoryOf(1));
+        assertNull(table.put(1, AsnCategory.T1));
         assertEquals(AsnCategory.T1, table.categoryOf(1));
         assertEquals(1, table.size());
     }

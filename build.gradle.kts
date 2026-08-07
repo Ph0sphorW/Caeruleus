@@ -16,7 +16,6 @@ dependencies {
     annotationProcessor(libs.lombok)
     compileOnly(libs.configurate.yaml)
 
-
     implementation(libs.fastjson2)
     implementation(libs.opencsv)
     implementation(libs.fastutil)

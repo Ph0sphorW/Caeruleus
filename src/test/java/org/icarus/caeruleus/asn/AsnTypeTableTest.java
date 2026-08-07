@@ -81,4 +81,29 @@ class AsnTypeTableTest {
         assertEquals(AsnCategory.LARGE, table.categoryOf(13335));
         assertEquals(AsnCategory.DSL, table.categoryOf(3320));
     }
+
+    @Test
+    void putInsertsAndOverwrites() throws IOException {
+        AsnTypeTable table = loadSample();
+        int asn = 65001;
+        // 新 ASN：插入，返回 null
+        assertEquals(null, table.put(asn, AsnCategory.DSL));
+        assertEquals(AsnCategory.DSL, table.categoryOf(asn));
+        assertEquals(7, table.size());
+        // 已存在 ASN：覆写，返回旧值
+        assertEquals(AsnCategory.LARGE, table.put(13335, AsnCategory.COMPANY));
+        assertEquals(AsnCategory.COMPANY, table.categoryOf(13335));
+        // 覆写后仍保持原条目数
+        assertEquals(7, table.size());
+    }
+
+    @Test
+    void emptyTableStartsEmpty() {
+        AsnTypeTable table = AsnTypeTable.empty();
+        assertEquals(0, table.size());
+        assertEquals(null, table.categoryOf(1));
+        assertEquals(null, table.put(1, AsnCategory.T1));
+        assertEquals(AsnCategory.T1, table.categoryOf(1));
+        assertEquals(1, table.size());
+    }
 }

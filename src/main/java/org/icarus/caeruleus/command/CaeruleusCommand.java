@@ -4,7 +4,9 @@ import com.velocitypowered.api.command.CommandManager;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import net.kyori.adventure.text.Component;
+import org.icarus.caeruleus.asn.AsnCategory;
 import org.icarus.caeruleus.asn.AsnService;
+import org.icarus.caeruleus.asn.AsnService.MarkResult;
 
 import java.util.List;
 import java.util.Locale;
@@ -46,9 +48,46 @@ public final class CaeruleusCommand implements SimpleCommand {
         } else if (args[0].equalsIgnoreCase("reload")) {
             reloadHandler.run();
             invocation.source().sendMessage(Component.text("Configuration reloaded."));
+        } else if (args[0].equalsIgnoreCase("mark")) {
+            executeMark(invocation);
         } else {
             invocation.source().sendMessage(Component.text(
-                    "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload]"));
+                    "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload|mark]"));
+        }
+    }
+
+    /** 标记某人户籍 */
+    private void executeMark(Invocation invocation) {
+        String[] args = invocation.arguments();
+        if (args.length < 3) {
+            invocation.source().sendMessage(Component.text(
+                    "Usage: /caeruleus mark <asn> <type> [--overwrite]"));
+            return;
+        }
+        int asn;
+        try {
+            asn = Integer.parseInt(args[1]);
+        } catch (NumberFormatException e) {
+            invocation.source().sendMessage(Component.text("Invalid ASN: '" + args[1] + "'"));
+            return;
+        }
+        AsnCategory category = AsnCategory.fromString(args[2]);
+        if (category == null) {
+            invocation.source().sendMessage(Component.text(
+                    "Unknown type: '" + args[2] + "'. Valid: T1, GOV, LARGE, COMPANY, DSL"));
+            return;
+        }
+        boolean overwrite = args.length >= 4 && args[3].equalsIgnoreCase("--overwrite");
+
+        MarkResult result = asnService.mark(asn, category, overwrite);
+        if (result.success()) {
+            String verb = result.previous() == null ? "Marked" : "Overwritten";
+            invocation.source().sendMessage(Component.text(verb + " ASN " + asn + " as " + category.name()
+                    + (result.previous() == null ? "" : " (was " + result.previous().name() + ")")));
+        } else {
+            invocation.source().sendMessage(Component.text(
+                    "ASN " + asn + " is already marked as " + result.previous().name()
+                            + "; use --overwrite to force."));
         }
     }
 
@@ -57,6 +96,14 @@ public final class CaeruleusCommand implements SimpleCommand {
      * */
     @Override
     public List<String> suggest(Invocation invocation) {
-        return List.of("status", "update", "reload");
+        String[] args = invocation.arguments();
+        if (args.length == 1) {
+            return List.of("status", "update", "reload", "mark");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("mark")) {
+            // 孩子们，喜欢我们ASN类型吗
+            return List.of("T1", "GOV", "LARGE", "COMPANY", "DSL");
+        }
+        return List.of();
     }
 }

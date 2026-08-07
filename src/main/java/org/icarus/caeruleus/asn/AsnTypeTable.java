@@ -39,6 +39,13 @@ public final class AsnTypeTable {
     }
 
     /**
+     * 创建一个空的户籍表。在你连csv都懒得下的时候我只能空表了
+     */
+    public static AsnTypeTable empty() {
+        return new AsnTypeTable(new Int2ObjectOpenHashMap<>());
+    }
+
+    /**
      * 让我看看你的 csv 格式正不正常啊
      */
     public static AsnTypeTable fromCsv(Path file) throws IOException {
@@ -114,6 +121,13 @@ public final class AsnTypeTable {
      */
     public @Nullable AsnCategory categoryOf(int asn) {
         return categories.get(asn);
+    }
+
+    /**
+     * 记录/覆写一个 ASN 的户籍
+     */
+    public @Nullable AsnCategory put(int asn, AsnCategory category) {
+        return categories.put(asn, category);
     }
 
     /**

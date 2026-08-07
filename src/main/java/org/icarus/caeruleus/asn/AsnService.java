@@ -171,6 +171,31 @@ public final class AsnService {
         });
     }
 
+    /**
+     * 标记某人户籍
+     * @param asn 要标记的asn
+     * @param category 户籍
+     * @param overwrite 是否覆写此人原有户籍
+     * @return 标记结果
+     */
+    public synchronized MarkResult mark(int asn, AsnCategory category, boolean overwrite) {
+        if (typeTable == null) {
+            // 老牧师表没有加载新建一个空表再标记
+            typeTable = AsnTypeTable.empty();
+        }
+        AsnCategory existing = typeTable.categoryOf(asn);
+        if (existing != null && !overwrite) {
+            return new MarkResult(false, existing);
+        }
+        AsnCategory previous = typeTable.put(asn, category);
+        try {
+            typeTable.writeCache(dataDir.resolve(TYPE_CACHE_FILE));
+        } catch (IOException e) {
+            logger.warn("Failed to persist ASN type cache after mark", e);
+        }
+        return new MarkResult(true, previous);
+    }
+
     private AsnTypeTable fetchTypeTable() throws IOException, InterruptedException {
         Files.createDirectories(dataDir);
         Path raw = dataDir.resolve(TYPE_DOWNLOAD_FILE);
@@ -464,5 +489,11 @@ public final class AsnService {
      * 一次下载尝试的结果
      */
     private record DownloadResult(long written, long total) {
+    }
+
+    /**
+     * 标定成分的结果
+     */
+    public record MarkResult(boolean success, @Nullable AsnCategory previous) {
     }
 }

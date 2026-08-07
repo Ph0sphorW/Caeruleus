@@ -94,7 +94,7 @@ public class Caeruleus {
             return false;
         }
         AsnCategory category = types.categoryOf(asn.asn());
-        return category != AsnCategory.LARGE && category != AsnCategory.DSL;
+        return category != AsnCategory.LARGE && category != AsnCategory.DSL && category != AsnCategory.UNI;
     }
 
     /**

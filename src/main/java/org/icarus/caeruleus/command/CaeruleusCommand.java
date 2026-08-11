@@ -8,6 +8,7 @@ import org.icarus.caeruleus.asn.AsnCategory;
 import org.icarus.caeruleus.asn.AsnService;
 import org.icarus.caeruleus.asn.AsnService.MarkResult;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -111,9 +112,13 @@ public final class CaeruleusCommand implements SimpleCommand {
         if (args.length == 1) {
             return List.of("status", "update", "reload", "mark");
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("mark")) {
+        if (args.length == 3 && args[0].equalsIgnoreCase("mark")) {
             // 孩子们，喜欢我们ASN类型吗
-            return List.of("T1", "GOV", "LARGE", "COMPANY", "DSL");
+            ArrayList<String> suggestions = new ArrayList<>();
+            for (AsnCategory asnCategory : AsnCategory.values()) {
+                suggestions.add(asnCategory.name());
+            }
+            return suggestions;
         }
         return List.of();
     }

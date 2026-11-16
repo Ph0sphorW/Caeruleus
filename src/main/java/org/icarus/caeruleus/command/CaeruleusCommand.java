@@ -8,7 +8,7 @@ import org.icarus.caeruleus.asn.AsnCategory;
 import org.icarus.caeruleus.asn.AsnService;
 import org.icarus.caeruleus.asn.AsnService.MarkResult;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -104,7 +104,6 @@ public final class CaeruleusCommand implements SimpleCommand {
 
     /**
      * 对不起哥，等我什么时候学会 Cloud API 或者弄到 ds harness 了我就 refac 这里😭
-     *
      */
     @Override
     public List<String> suggest(Invocation invocation) {
@@ -112,13 +111,9 @@ public final class CaeruleusCommand implements SimpleCommand {
         if (args.length == 1) {
             return List.of("status", "update", "reload", "mark");
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("mark")) {
+        if (args.length == 2 && args[0].equalsIgnoreCase("mark")) {
             // 孩子们，喜欢我们ASN类型吗
-            ArrayList<String> suggestions = new ArrayList<>();
-            for (AsnCategory asnCategory : AsnCategory.values()) {
-                suggestions.add(asnCategory.name());
-            }
-            return suggestions;
+            return Arrays.stream(AsnCategory.values()).map(AsnCategory::toString).toList();
         }
         return List.of();
     }

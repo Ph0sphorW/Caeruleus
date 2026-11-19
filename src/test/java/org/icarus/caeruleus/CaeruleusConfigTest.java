@@ -56,5 +56,7 @@ class CaeruleusConfigTest {
         assertTrue(config.strictMode());
         assertEquals(java.util.List.of("probe", "scan"), config.filters());
         assertTrue(config.whitelistedAsns().isEmpty());
+        // 旧配置文件缺 suspicious-threshold 时不能退化成 0（0 会把全网当可疑）
+        assertEquals(3, config.suspiciousThreshold());
     }
 }

@@ -179,17 +179,16 @@ public final class AsnService {
      * @return 标记结果
      */
     public synchronized MarkResult mark(int asn, AsnCategory category, boolean overwrite) {
-        if (typeTable == null) {
-            // 老牧师表没有加载新建一个空表再标记
-            typeTable = AsnTypeTable.empty();
-        }
-        AsnCategory existing = typeTable.categoryOf(asn);
+        AsnTypeTable current = typeTable == null ? AsnTypeTable.empty() : typeTable;
+        AsnCategory existing = current.categoryOf(asn);
         if (existing != null && !overwrite) {
             return new MarkResult(false, existing);
         }
-        AsnCategory previous = typeTable.put(asn, category);
+        AsnTypeTable updated = current.copy();
+        AsnCategory previous = updated.put(asn, category);
+        typeTable = updated;
         try {
-            typeTable.writeCache(dataDir.resolve(TYPE_CACHE_FILE));
+            updated.writeCache(dataDir.resolve(TYPE_CACHE_FILE));
         } catch (IOException e) {
             logger.warn("Failed to persist ASN type cache after mark", e);
         }

@@ -14,11 +14,17 @@ import org.icarus.caeruleus.asn.AsnInfo;
 import org.icarus.caeruleus.asn.AsnService;
 import org.icarus.caeruleus.asn.AsnTypeTable;
 import org.icarus.caeruleus.command.CaeruleusCommand;
+import org.icarus.caeruleus.net.ChannelHook;
+import org.icarus.caeruleus.suspect.SuspectStore;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import static com.velocitypowered.api.event.connection.PreLoginEvent.PreLoginComponentResult;
@@ -29,7 +35,7 @@ public class Caeruleus {
     /**
      * sus very sus
      */
-    private static int suspiciousThreshold;
+    private volatile int suspiciousThreshold;
 
     @Inject
     private Logger logger;
@@ -46,6 +52,7 @@ public class Caeruleus {
     private volatile Set<Integer> allowlist = Set.of();
 
     private AsnService asnService;
+    private SuspectStore suspectStore;
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
@@ -54,39 +61,76 @@ public class Caeruleus {
 
         asnService = new AsnService(logger, dataDirectory, config.update());
         asnService.start();
-        new CaeruleusCommand(asnService, this::reload).register(proxy.getCommandManager());
-        suspiciousThreshold = config.suspiciousThreshold();
+        suspectStore = new SuspectStore(logger, dataDirectory);
+        boolean guardInstalled = ChannelHook.inject(proxy, logger, suspectStore, this::judgeAddress);
+        if (!guardInstalled) {
+            logger.warn("Cannot inject to MinecraftConnection.class, falling back to PreLogin checks only");
+        }
+        new CaeruleusCommand(asnService, suspectStore, this::reload).register(proxy.getCommandManager());
         logger.info("Caeruleus - Anti-scan shield");
         logger.info("Made by Ph0sphorW & STE87 with ❤");
-        logger.info("Caeruleus enabled: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}, suspicious-threshold={}",
-                strictMode, nameFilter.keywords(), allowlist, config.update(), suspiciousThreshold);
+        logger.info("Caeruleus enabled: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}, suspicious-threshold={}, early-guard={}",
+                strictMode, nameFilter.keywords(), allowlist, config.update(), suspiciousThreshold, guardInstalled);
+        purgeResolvedBlacklist();
     }
 
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
-        asnService.shutdown();
+        if (suspectStore != null) {
+            suspectStore.close();
+        }
+        if (asnService != null) {
+            asnService.shutdown();
+        }
     }
 
     @Subscribe
     public void onPreLogin(PreLoginEvent event) {
-        InetAddress address = event.getConnection().getRemoteAddress().getAddress();
-        if (strictMode && nameFilter.isBlocked(event.getUsername())) {
-            logger.info("Blocked by username '{}' from {}", event.getUsername(), address);
+        InetSocketAddress remote = event.getConnection().getRemoteAddress();
+        InetAddress address = remote == null ? null : remote.getAddress();
+        String ip = address == null ? null : address.getHostAddress();
+        String username = printable(event.getUsername());
+        if (strictMode && (nameFilter.isBlocked(username) || suspectStore.isNameBlacklisted(username))) {
+            suspectStore.recordName(username, ip, "name-filter");
+            logger.info("Blocked by username '{}' from {}", username, ip);
+            deny(event);
+            return;
+        }
+        if (address == null) {
+            return;
+        }
+        if (suspectStore.isIpBlacklisted(ip)) {
+            suspectStore.touchIp(ip);
+            logger.debug("Blocked blacklisted IP {} at PreLogin", ip);
             deny(event);
             return;
         }
         AsnInfo asn = asnService.lookup(address);
         if (asn != null && isSuspicious(asn, asnService.typeTable()) && !allowlist.contains(asn.asn())) {
+            String reason = describe(asn, asnService.typeTable());
+            suspectStore.recordIp(ip, username, reason);
             logger.warn("Blocked suspicious ASN {} for '{}' from {}, hits={}",
-                    asn.asn(), event.getUsername(), address, asn.hits());
+                    asn.asn(), username, ip, asn.hits());
             deny(event);
         }
+    }
+
+    private @Nullable String judgeAddress(InetAddress address) {
+        AsnInfo asn = asnService.lookup(address);
+        if (asn == null || allowlist.contains(asn.asn())) {
+            return null;
+        }
+        AsnTypeTable types = asnService.typeTable();
+        if (!isSuspicious(asn, types)) {
+            return null;
+        }
+        return describe(asn, types);
     }
 
     /**
      * are you sus?
      */
-    private static boolean isSuspicious(AsnInfo asn, AsnTypeTable types) {
+    private boolean isSuspicious(AsnInfo asn, @Nullable AsnTypeTable types) {
         if (asn.hits() <= suspiciousThreshold) {
             return true;
         }
@@ -95,6 +139,11 @@ public class Caeruleus {
         }
         AsnCategory category = types.categoryOf(asn.asn());
         return category != AsnCategory.LARGE && category != AsnCategory.DSL && category != AsnCategory.UNI;
+    }
+
+    private static String describe(AsnInfo asn, @Nullable AsnTypeTable types) {
+        AsnCategory category = types == null ? null : types.categoryOf(asn.asn());
+        return "asn:" + asn.asn() + (category == null ? "" : "(" + category + ")") + " hits:" + asn.hits();
     }
 
     /**
@@ -106,7 +155,58 @@ public class Caeruleus {
         applyConfig(config);
         asnService.setAutoUpdate(config.update());
         logger.info("Caeruleus config reloaded: strict-mode={}, filters={}, whitelisted-asns={}, auto-update={}, suspicious-threshold={}",
-                strictMode, nameFilter.keywords(), allowlist, config.update(), config.suspiciousThreshold());
+                strictMode, nameFilter.keywords(), allowlist, config.update(), suspiciousThreshold);
+        purgeResolvedBlacklist();
+    }
+
+    private void purgeResolvedBlacklist() {
+        if (suspectStore == null || asnService == null || suspectStore.size() == 0) {
+            return;
+        }
+        AsnTypeTable types = asnService.typeTable();
+        List<String> resolved = new ArrayList<>();
+        for (SuspectStore.Entry entry : suspectStore.page(1, suspectStore.size())) {
+            if (entry.type() != SuspectStore.Type.IP) {
+                continue;
+            }
+            InetAddress address = parseAddress(entry.key());
+            if (address == null) {
+                continue;
+            }
+            AsnInfo asn = asnService.lookup(address);
+            if (asn == null) {
+                continue;
+            }
+            if (allowlist.contains(asn.asn()) || !isSuspicious(asn, types)) {
+                resolved.add(entry.key());
+            }
+        }
+        for (String key : resolved) {
+            suspectStore.unblock(key);
+        }
+        if (!resolved.isEmpty()) {
+            logger.info("Released {} no-longer-suspicious IP(s) from the suspect blacklist", resolved.size());
+        }
+    }
+
+    private static @Nullable InetAddress parseAddress(String key) {
+        try {
+            if (key.indexOf(':') < 0 && key.indexOf('.') < 0) {
+                return null;
+            }
+            return InetAddress.getByName(key);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String printable(String value) {
+        StringBuilder builder = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            builder.append(Character.isISOControl(c) ? '?' : c);
+        }
+        return builder.toString();
     }
 
     /**
@@ -116,6 +216,7 @@ public class Caeruleus {
         nameFilter = new NameFilter(config.filters());
         strictMode = config.strictMode();
         allowlist = Set.copyOf(config.whitelistedAsns());
+        suspiciousThreshold = config.suspiciousThreshold();
     }
 
     private void deny(PreLoginEvent event) {

@@ -10,12 +10,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-public record CaeruleusConfig(boolean update, boolean strictMode,
-                              List<String> filters, List<Integer> whitelistedAsns, Integer suspiciousThreshold) {
+public record CaeruleusConfig(boolean update,
+                              boolean strictMode,
+                              List<String> filters,
+                              List<Integer> whitelistedAsns,
+                              int suspiciousThreshold) {
 
     public static final String FILE_NAME = "config.yml";
 
-    /** 默认配置 */
+    /**
+     * 默认配置
+     */
     public static CaeruleusConfig defaults() {
         return new CaeruleusConfig(true, true, List.of("probe", "scan"), List.of(), 3);
     }
@@ -28,12 +33,7 @@ public record CaeruleusConfig(boolean update, boolean strictMode,
             return defaults;
         }
         ConfigurationNode root = loader(file).load();
-        return new CaeruleusConfig(
-                root.node("update").getBoolean(true),
-                root.node("strict-mode", "enabled").getBoolean(true),
-                root.node("strict-mode", "filters").getList(String.class, List.of("probe", "scan")),
-                readAsnList(root.node("whitelisted-asns")),
-                root.node("suspicious-threshold").getInt());
+        return new CaeruleusConfig(root.node("update").getBoolean(true), root.node("strict-mode", "enabled").getBoolean(true), root.node("strict-mode", "filters").getList(String.class, List.of("probe", "scan")), readAsnList(root.node("whitelisted-asns")), root.node("suspicious-threshold").getInt(3));
     }
 
     private static List<Integer> readAsnList(ConfigurationNode node) {

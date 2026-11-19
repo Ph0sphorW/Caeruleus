@@ -15,14 +15,19 @@ dependencies {
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
     compileOnly(libs.configurate.yaml)
+    // Velocity 运行时已附带 netty，仅编译期需要
+    compileOnly(libs.netty.transport)
 
     implementation(libs.fastjson2)
     implementation(libs.opencsv)
     implementation(libs.fastutil)
 
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.velocity.api)
+    testImplementation(libs.slf4j.api)
     testImplementation(libs.configurate.yaml)
     testImplementation(libs.fastutil)
+    testImplementation(libs.netty.transport)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

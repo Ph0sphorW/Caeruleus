@@ -124,6 +124,13 @@ public final class AsnTypeTable {
     }
 
     /**
+     * 复制一份完整的新表
+     */
+    public AsnTypeTable copy() {
+        return new AsnTypeTable(new Int2ObjectOpenHashMap<>(categories));
+    }
+
+    /**
      * 记录/覆写一个 ASN 的户籍
      */
     public @Nullable AsnCategory put(int asn, AsnCategory category) {

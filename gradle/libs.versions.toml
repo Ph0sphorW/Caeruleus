@@ -6,6 +6,7 @@ junit = "5.10.2"
 configurate = "4.2.0"
 opencsv = "5.9"
 fastutil = "8.5.18"
+netty = "4.2.15.Final"
 
 shadow = "9.6.1"
 run-task = "3.0.2"
@@ -19,6 +20,8 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "jun
 configurate-yaml = { module = "org.spongepowered:configurate-yaml", version.ref = "configurate" }
 opencsv = { module = "com.opencsv:opencsv", version.ref = "opencsv" }
 fastutil = { module = "it.unimi.dsi:fastutil", version.ref = "fastutil" }
+netty-transport = { module = "io.netty:netty-transport", version.ref = "netty" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version = "2.0.17" }
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

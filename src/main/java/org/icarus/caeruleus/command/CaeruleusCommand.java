@@ -7,7 +7,13 @@ import net.kyori.adventure.text.Component;
 import org.icarus.caeruleus.asn.AsnCategory;
 import org.icarus.caeruleus.asn.AsnService;
 import org.icarus.caeruleus.asn.AsnService.MarkResult;
+import org.icarus.caeruleus.suspect.SuspectStore;
+import org.icarus.caeruleus.suspect.SuspectStore.Entry;
+import org.icarus.caeruleus.suspect.SuspectStore.Type;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -15,12 +21,17 @@ import java.util.Locale;
 public final class CaeruleusCommand implements SimpleCommand {
 
     private static final String PERMISSION_BASE = "caeruleus.command";
+    private static final int SUSPECT_PAGE_SIZE = 10;
+    private static final DateTimeFormatter TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
     private final AsnService asnService;
+    private final SuspectStore suspectStore;
     private final Runnable reloadHandler;
 
-    public CaeruleusCommand(AsnService asnService, Runnable reloadHandler) {
+    public CaeruleusCommand(AsnService asnService, SuspectStore suspectStore, Runnable reloadHandler) {
         this.asnService = asnService;
+        this.suspectStore = suspectStore;
         this.reloadHandler = reloadHandler;
     }
 
@@ -58,8 +69,11 @@ public final class CaeruleusCommand implements SimpleCommand {
                     asnService.triggerUpdate();
                 }
                 case "mark" -> executeMark(invocation);
+                case "suspects" -> executeSuspects(invocation);
+                case "unblock" -> executeUnblock(invocation);
                 default -> invocation.source().sendMessage(Component.text(
-                        "Unknown subcommand '" + args[0] + "'. Usage: /caeruleus [status|update|reload|mark]"));
+                        "Unknown subcommand '" + args[0]
+                                + "'. Usage: /caeruleus [status|update|reload|mark|suspects|unblock]"));
             }
         }
     }
@@ -103,13 +117,86 @@ public final class CaeruleusCommand implements SimpleCommand {
     }
 
     /**
+     * 天机阁大能正在出你户籍
+     */
+    private void executeSuspects(Invocation invocation) {
+        String[] args = invocation.arguments();
+        int page = 1;
+        if (args.length >= 2) {
+            try {
+                page = Integer.parseInt(args[1]);
+            } catch (NumberFormatException e) {
+                page = -1;
+            }
+            if (page < 1) {
+                invocation.source().sendMessage(Component.text(
+                        "Invalid page: '" + args[1] + "' (expected a number >= 1)"));
+                return;
+            }
+        }
+        int total = suspectStore.size();
+        if (total <= 0) {
+            invocation.source().sendMessage(Component.text("No suspects recorded yet."));
+            return;
+        }
+        int pages = Math.max(1, (total + SUSPECT_PAGE_SIZE - 1) / SUSPECT_PAGE_SIZE);
+        if (page > pages) {
+            invocation.source().sendMessage(Component.text(
+                    "Page " + page + " out of range (1-" + pages + ")"));
+            return;
+        }
+
+        int ipCount = 0;
+        int nameCount = 0;
+        for (Entry entry : suspectStore.page(1, total)) {
+            if (entry.type() == Type.IP) {
+                ipCount++;
+            } else {
+                nameCount++;
+            }
+        }
+
+        StringBuilder output = new StringBuilder("Caeruleus suspects: total ").append(total)
+                .append(" (ip ").append(ipCount).append(", name ").append(nameCount)
+                .append("), page ").append(page).append('/').append(pages);
+        for (Entry entry : suspectStore.page(page, SUSPECT_PAGE_SIZE)) {
+            output.append('\n').append(formatEntry(entry));
+        }
+        invocation.source().sendMessage(Component.text(output.toString()));
+    }
+
+    private static String formatEntry(Entry entry) {
+        StringBuilder line = new StringBuilder()
+                .append('[').append(entry.type()).append("] ").append(entry.key())
+                .append(" visits=").append(entry.hits())
+                .append(" last=").append(TIME_FORMAT.format(Instant.ofEpochMilli(entry.lastSeen())))
+                .append(" reason=").append(entry.reason());
+        if (entry.username() != null) {
+            line.append(entry.type() == Type.IP ? " name=" : " ip=").append(entry.username());
+        }
+        return line.toString();
+    }
+
+    private void executeUnblock(Invocation invocation) {
+        String[] args = invocation.arguments();
+        if (args.length < 2) {
+            invocation.source().sendMessage(Component.text("Usage: /caeruleus unblock <ip|name>"));
+            return;
+        }
+        String key = args[1];
+        invocation.source().sendMessage(Component.text(suspectStore.unblock(key)
+                ? "Unblocked '" + key + "'."
+                : "No suspect record for '" + key + "'."));
+    }
+
+    /**
      * 对不起哥，等我什么时候学会 Cloud API 或者弄到 ds harness 了我就 refac 这里😭
      */
     @Override
     public List<String> suggest(Invocation invocation) {
         String[] args = invocation.arguments();
         if (args.length == 1) {
-            return List.of("status", "update", "reload", "mark");
+            return List.of("status", "update", "reload", "mark", "suspects", "unblock");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("mark")) {
             // 孩子们，喜欢我们ASN类型吗
